@@ -4,14 +4,16 @@ from src.evaluators import EvaluationResult
 
 
 def evaluate_gliding(target: AirfieldTarget, wx: WeatherSnapshot) -> EvaluationResult:
-    """Evaluates gliding launchability and soarability (thermals & ridge lift)."""
+    """Evaluates gliding launch safety/legality (GO/NO-GO) separately from soaring quality."""
     mins = target.minimums
-    rwy = calculate_best_runway(wx.wind_dir_deg, wx.wind_gust_kt, target.runways)
+    # Use steady mean wind speed for runway selection and crosswind calculation
+    rwy = calculate_best_runway(wx.wind_dir_deg, wx.wind_speed_kt, target.runways)
 
     reasons = []
     notes = []
     status = "GO"
 
+    # 1. Legal & Safe to Fly Checks (Determines GO vs NO-GO)
     if wx.est_cloud_base_ft < mins.get("min_ceiling_ft", 1800):
         status = "NO-GO"
         reasons.append(f"Est. cloud base {wx.est_cloud_base_ft} ft < {mins['min_ceiling_ft']} ft min")
@@ -33,25 +35,30 @@ def evaluate_gliding(target: AirfieldTarget, wx: WeatherSnapshot) -> EvaluationR
             f"Crosswind {rwy['crosswind_kt']} kt on Rwy {rwy['runway']} > {mins['max_crosswind_kt']} kt limit"
         )
 
+    # 2. Soaring Quality Assessment (Separate from Launch Safety)
     min_bl = mins.get("min_boundary_layer_ft", 2500)
     shear_kt = round(abs(wx.wind_925hpa_kt - wx.wind_speed_kt), 1)
     max_shear = mins.get("max_wind_shear_kt", 15)
     is_downs_ridge = (180 <= wx.wind_dir_deg <= 230) and (12 <= wx.wind_speed_kt <= 22)
 
-    if wx.boundary_layer_ft < min_bl and not is_downs_ridge:
-        if status == "GO":
-            status = "MARGINAL"
-        reasons.append(
-            f"Low thermal top ~{wx.boundary_layer_ft} ft (min {min_bl} ft) — circuits/sled rides likely"
-        )
+    if wx.boundary_layer_ft >= 4000 and wx.cape_j_kg >= 150 and shear_kt <= max_shear:
+        soaring_status = "GREAT"
+        notes.append(f"Strong thermal depth ~{wx.boundary_layer_ft} ft (CAPE {wx.cape_j_kg:.0f} J/kg)")
+    elif wx.boundary_layer_ft >= min_bl and shear_kt <= max_shear:
+        soaring_status = "GOOD"
+        notes.append(f"Workable thermal depth ~{wx.boundary_layer_ft} ft (CAPE {wx.cape_j_kg:.0f} J/kg)")
+    elif is_downs_ridge:
+        soaring_status = "GOOD (RIDGE)"
+        notes.append(f"Southerly wind ({int(wx.wind_dir_deg)}° @ {wx.wind_speed_kt:.0f} kt) favors South Downs ridge lift")
+    elif wx.boundary_layer_ft >= 1800:
+        soaring_status = "MARGINAL"
+        notes.append(f"Modest thermal top ~{wx.boundary_layer_ft} ft — local soaring possible")
     else:
-        notes.append(f"Good thermal depth ~{wx.boundary_layer_ft} ft (CAPE {wx.cape_j_kg:.0f} J/kg)")
+        soaring_status = "SLEDS ONLY"
+        notes.append(f"Low thermal top ~{wx.boundary_layer_ft} ft (min {min_bl} ft) — circuits/sled rides likely")
 
     if shear_kt > max_shear:
         notes.append(f"Strong wind shear aloft ({shear_kt} kt diff at 925 hPa) — broken/wind-sheared thermals")
-
-    if is_downs_ridge:
-        notes.append(f"Southerly wind ({int(wx.wind_dir_deg)}° @ {wx.wind_speed_kt:.0f} kt) favors South Downs ridge lift")
 
     if wx.past_rain_24h_mm > 6.0:
         notes.append(f"{wx.past_rain_24h_mm} mm rain in past 24h — check winch track / field drainage")
@@ -61,6 +68,7 @@ def evaluate_gliding(target: AirfieldTarget, wx: WeatherSnapshot) -> EvaluationR
         airfield_code=target.code,
         mode="GLIDING",
         status=status,
+        soaring_status=soaring_status,
         runway_info=rwy,
         reasons=reasons,
         notes=notes,
