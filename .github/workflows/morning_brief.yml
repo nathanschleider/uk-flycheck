@@ -3,7 +3,7 @@ name: Daily UK Flying Weather Briefing
 on:
   schedule:
     # Runs every day at 06:30 UTC
-    - cron: '30 6 * * *'
+    - cron: '30 6,11 * * *'
   workflow_dispatch:
     inputs:
       airfield:
