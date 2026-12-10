@@ -34,7 +34,7 @@
     button { background: var(--accent); color: #0f172a; font-weight: 600; border: none; cursor: pointer; }
     button:hover { opacity: 0.9; }
     button.secondary { background: transparent; color: var(--muted); border: 1px solid var(--border); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 0.75rem;
       padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;
@@ -53,13 +53,28 @@
     .metric span { display: block; color: var(--muted); font-size: 0.75rem; }
     ul.flags { margin: 0.5rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; color: #fca5a5; }
     ul.notes { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; color: var(--muted); }
+    .sources {
+      margin-top: 0.9rem; padding-top: 0.65rem; border-top: 1px dashed var(--border);
+      display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; font-size: 0.75rem; color: var(--muted);
+    }
+    .sources a {
+      color: var(--accent); text-decoration: none; background: rgba(56, 189, 248, 0.1);
+      padding: 0.18rem 0.5rem; border-radius: 0.35rem; border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+    .sources a:hover { background: rgba(56, 189, 248, 0.22); }
     .card-footer {
-      margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border);
+      margin-top: 0.75rem; padding-top: 0.65rem; border-top: 1px solid var(--border);
       display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; color: var(--muted);
     }
     .remove-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 0.8rem; }
     .remove-btn:hover { color: var(--nogo); }
     #status-msg { color: var(--accent); font-size: 0.85rem; margin-bottom: 1rem; }
+    footer.page-sources {
+      margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--border);
+      font-size: 0.8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between;
+    }
+    footer.page-sources a { color: var(--accent); text-decoration: none; }
+    footer.page-sources a:hover { text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -90,13 +105,24 @@
 
     <div id="status-msg"></div>
     <div class="grid" id="cards-grid"></div>
+
+    <footer class="page-sources">
+      <div>
+        Data Powered By:
+        <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> •
+        <a href="https://aviationweather.gov/data/metar/" target="_blank" rel="noopener">Aviation Weather Center (METAR/TAF)</a> •
+        <a href="https://ourairports.com/" target="_blank" rel="noopener">OurAirports</a>
+      </div>
+      <div>
+        <a href="status.json" target="_blank" rel="noopener">Raw status.json (Home Assistant Feed)</a>
+      </div>
+    </footer>
   </div>
 
   <script>
-    // Your personal default list (stored in browser localStorage so you can add/remove freely)
     const MY_DEFAULTS = [
-      { code: "EGTO", name: "Rochester Airport", mode: "powered", lat: 51.3519, lon: 0.5033, runways: [20, 200, 160, 340] },
-      { code: "RINGMER", name: "Ringmer (East Sussex Gliding Club)", mode: "gliding", lat: 50.8925, lon: 0.0883, runways: [80, 260] }
+      { code: "EGTO", metarStation: "EGMC", name: "Rochester Airport", mode: "powered", lat: 51.3519, lon: 0.5033, runways: [20, 200, 160, 340] },
+      { code: "RINGMER", metarStation: "EGKA", name: "Ringmer (East Sussex Gliding Club)", mode: "gliding", lat: 50.8925, lon: 0.0883, runways: [80, 260] }
     ];
 
     let savedList = JSON.parse(localStorage.getItem("flycheck_airfields")) || MY_DEFAULTS;
@@ -198,6 +224,9 @@
       return {
         name: airfield.name,
         code: airfield.code,
+        metarStation: airfield.metarStation || airfield.code,
+        lat: airfield.lat,
+        lon: airfield.lon,
         mode: isGliding ? "GLIDING" : "POWERED VFR",
         rawMode: airfield.mode,
         status,
@@ -294,6 +323,11 @@
     function renderCard(item) {
       const flagsHtml = item.flags?.length ? `<ul class="flags">${item.flags.map(f => `<li>${f}</li>`).join("")}</ul>` : "";
       const notesHtml = item.notes?.length ? `<ul class="notes">${item.notes.map(n => `<li>${n}</li>`).join("")}</ul>` : "";
+
+      const openMeteoUrl = `https://open-meteo.com/en/docs#latitude=${item.lat}&longitude=${item.lon}&hourly=temperature_2m,dew_point_2m,precipitation,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,boundary_layer_height&wind_speed_unit=kn&timezone=Europe%2FLondon`;
+      const metarUrl = `https://aviationweather.gov/data/metar/?id=${encodeURIComponent(item.metarStation)}&hours=3&taf=true`;
+      const ourAirportsUrl = `https://ourairports.com/airports/${encodeURIComponent(item.code)}/`;
+
       return `
         <div class="card">
           <div>
@@ -313,9 +347,17 @@
             ${flagsHtml}
             ${notesHtml}
           </div>
-          <div class="card-footer">
-            <span>${item.mode}</span>
-            <button class="remove-btn" onclick="removeAirfield('${item.code}', '${item.rawMode}')">Remove</button>
+          <div>
+            <div class="sources">
+              <span>Sources:</span>
+              <a href="${openMeteoUrl}" target="_blank" rel="noopener">Open-Meteo</a>
+              <a href="${metarUrl}" target="_blank" rel="noopener">METAR/TAF (${item.metarStation})</a>
+              <a href="${ourAirportsUrl}" target="_blank" rel="noopener">OurAirports</a>
+            </div>
+            <div class="card-footer">
+              <span>${item.mode}</span>
+              <button class="remove-btn" onclick="removeAirfield('${item.code}', '${item.rawMode}')">Remove</button>
+            </div>
           </div>
         </div>
       `;
@@ -329,7 +371,9 @@
 
       const results = await Promise.all(
         savedList.map(a => evaluateLive(a, hour).catch(e => ({
-          code: a.code, name: a.name, mode: a.mode.toUpperCase(), rawMode: a.mode,
+          code: a.code, metarStation: a.metarStation || a.code, name: a.name,
+          lat: a.lat || 0, lon: a.lon || 0,
+          mode: a.mode.toUpperCase(), rawMode: a.mode,
           status: "NO-GO", best_runway: "-", wind: "-", crosswind_kt: 0, headwind_kt: 0,
           est_cloud_base_ft: 0, visibility_m: 0, flags: [e.message], notes: []
         })))
