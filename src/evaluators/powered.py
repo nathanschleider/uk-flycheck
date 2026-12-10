@@ -6,7 +6,8 @@ from src.evaluators import EvaluationResult
 def evaluate_powered(target: AirfieldTarget, wx: WeatherSnapshot) -> EvaluationResult:
     """Evaluates powered VFR flight conditions against personal minimums."""
     mins = target.minimums
-    rwy = calculate_best_runway(wx.wind_dir_deg, wx.wind_gust_kt, target.runways)
+    # Use steady mean wind speed for runway selection and crosswind calculation
+    rwy = calculate_best_runway(wx.wind_dir_deg, wx.wind_speed_kt, target.runways)
 
     reasons = []
     notes = []
