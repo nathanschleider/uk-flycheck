@@ -1,1 +1,37 @@
-
+{
+  "favorites": [
+    {
+      "name": "Rochester Airport",
+      "code": "EGTO",
+      "mode": "powered",
+      "lat": 51.3519,
+      "lon": 0.5033,
+      "runways": [20, 200, 160, 340],
+      "minimums": {
+        "min_ceiling_ft": 2000,
+        "min_visibility_m": 8000,
+        "max_wind_kt": 20,
+        "max_gust_kt": 25,
+        "max_crosswind_kt": 12,
+        "max_rain_24h_mm": 5.0
+      }
+    },
+    {
+      "name": "Ringmer (East Sussex Gliding Club)",
+      "code": "RINGMER",
+      "mode": "gliding",
+      "lat": 50.8925,
+      "lon": 0.0883,
+      "runways": [80, 260],
+      "minimums": {
+        "min_ceiling_ft": 1800,
+        "min_visibility_m": 8000,
+        "max_wind_kt": 18,
+        "max_gust_kt": 24,
+        "max_crosswind_kt": 10,
+        "min_boundary_layer_ft": 2500,
+        "max_wind_shear_kt": 15
+      }
+    }
+  ]
+}
