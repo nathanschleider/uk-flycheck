@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UK Flycheck — VFR & Gliding Weather</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --go: #10b981;
+      --marginal: #f59e0b;
+      --nogo: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 1.5rem; }
+    .container { max-width: 960px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
+    h1 { margin: 0; font-size: 1.5rem; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 0.875rem; margin-top: 0.25rem; }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 0.5rem; background: var(--card);
+      padding: 1rem; border-radius: 0.75rem; border: 1px solid var(--border); margin-bottom: 1.5rem;
+    }
+    input, select, button {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      padding: 0.55rem 0.85rem; border-radius: 0.5rem; font-size: 0.9rem;
+    }
+    input { text-transform: uppercase; width: 150px; }
+    button { background: var(--accent); color: #0f172a; font-weight: 600; border: none; cursor: pointer; }
+    button:hover { opacity: 0.9; }
+    button.secondary { background: transparent; color: var(--muted); border: 1px solid var(--border); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 1rem; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 0.75rem;
+      padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
+    .code { font-size: 1.25rem; font-weight: 700; }
+    .name { color: var(--muted); font-size: 0.85rem; margin-top: 0.15rem; }
+    .badge {
+      padding: 0.25rem 0.65rem; border-radius: 999px; font-weight: 700; font-size: 0.8rem;
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .GO { background: rgba(16, 185, 129, 0.18); color: var(--go); border: 1px solid var(--go); }
+    .MARGINAL { background: rgba(245, 158, 11, 0.18); color: var(--marginal); border: 1px solid var(--marginal); }
+    .NO-GO { background: rgba(239, 68, 68, 0.18); color: var(--nogo); border: 1px solid var(--nogo); }
+    .metrics { margin: 1rem 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; font-size: 0.875rem; }
+    .metric span { display: block; color: var(--muted); font-size: 0.75rem; }
+    ul.flags { margin: 0.5rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; color: #fca5a5; }
+    ul.notes { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; color: var(--muted); }
+    .card-footer {
+      margin-top: 1rem; padding-top: 0.75rem; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; color: var(--muted);
+    }
+    .remove-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 0.8rem; }
+    .remove-btn:hover { color: var(--nogo); }
+    #status-msg { color: var(--accent); font-size: 0.85rem; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>UK Flycheck</h1>
+        <div class="sub" id="last-updated">Loading latest weather brief...</div>
+      </div>
+      <button class="secondary" onclick="refreshAll()">Refresh All</button>
+    </header>
+
+    <div class="controls">
+      <input type="text" id="icao-input" placeholder="ICAO (e.g. EGKA)" maxlength="8" />
+      <select id="mode-select">
+        <option value="powered">Powered VFR</option>
+        <option value="gliding">Gliding</option>
+      </select>
+      <select id="hour-select">
+        <option value="9">09:00 Local</option>
+        <option value="11" selected>11:00 Local</option>
+        <option value="14">14:00 Local</option>
+        <option value="16">16:00 Local</option>
+      </select>
+      <button onclick="addAirfield()">+ Add Airfield</button>
+      <button class="secondary" onclick="resetDefaults()">Reset My Defaults</button>
+    </div>
+
+    <div id="status-msg"></div>
+    <div class="grid" id="cards-grid"></div>
+  </div>
+
+  <script>
+    // Your personal default list (stored in browser localStorage so you can add/remove freely)
+    const MY_DEFAULTS = [
+      { code: "EGTO", name: "Rochester Airport", mode: "powered", lat: 51.3519, lon: 0.5033, runways: [20, 200, 160, 340] },
+      { code: "RINGMER", name: "Ringmer (East Sussex Gliding Club)", mode: "gliding", lat: 50.8925, lon: 0.0883, runways: [80, 260] }
+    ];
+
+    let savedList = JSON.parse(localStorage.getItem("flycheck_airfields")) || MY_DEFAULTS;
+    let cachedAirportsCsv = null;
+    let cachedRunwaysCsv = null;
+
+    function saveList() {
+      localStorage.setItem("flycheck_airfields", JSON.stringify(savedList));
+    }
+
+    function resetDefaults() {
+      savedList = [...MY_DEFAULTS];
+      saveList();
+      refreshAll();
+    }
+
+    function removeAirfield(code, mode) {
+      savedList = savedList.filter(a => !(a.code === code && a.mode === mode));
+      saveList();
+      refreshAll();
+    }
+
+    function bestRunway(windDir, windGust, runways) {
+      let best = null;
+      for (const rwy of runways) {
+        const rad = (windDir - rwy) * Math.PI / 180;
+        const hw = windGust * Math.cos(rad);
+        const xw = Math.abs(windGust * Math.sin(rad));
+        const score = xw - hw * 0.25;
+        if (!best || score < best.score) {
+          const num = Math.round(rwy / 10) % 36;
+          best = {
+            runway: String(num === 0 ? 36 : num).padStart(2, "0"),
+            headwind_kt: Math.round(hw * 10) / 10,
+            crosswind_kt: Math.round(xw * 10) / 10,
+            score
+          };
+        }
+      }
+      return best;
+    }
+
+    async function evaluateLive(airfield, hour) {
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${airfield.lat}&longitude=${airfield.lon}&hourly=temperature_2m,dew_point_2m,precipitation,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,wind_speed_925hPa,cape,boundary_layer_height&wind_speed_unit=kn&past_days=1&forecast_days=2&timezone=Europe%2FLondon`;
+      const resp = await fetch(url);
+      const data = await resp.json();
+      const h = data.hourly;
+      const today = new Date().toISOString().slice(0, 10);
+      const targetIso = `${today}T${String(hour).padStart(2, "0")}:00`;
+      let idx = h.time.indexOf(targetIso);
+      if (idx === -1) idx = Math.min(24 + Number(hour), h.time.length - 1);
+
+      const temp = h.temperature_2m[idx];
+      const dew = h.dew_point_2m[idx];
+      const spread = Math.round((temp - dew) * 10) / 10;
+      const cloudBase = Math.max(300, Math.round(spread * 400));
+      const vis = h.visibility[idx];
+      const wDir = h.wind_direction_10m[idx];
+      const wSpd = h.wind_speed_10m[idx];
+      const wGst = h.wind_gusts_10m[idx];
+      const blFt = Math.round((h.boundary_layer_height[idx] || 0) * 3.28084);
+      const rain24 = h.precipitation.slice(Math.max(0, idx - 24), idx).reduce((a, b) => a + (b || 0), 0);
+
+      const rwy = bestRunway(wDir, wGst, airfield.runways);
+      const isGliding = airfield.mode === "gliding";
+      const mins = isGliding
+        ? { ceil: 1800, vis: 8000, wind: 18, gust: 24, xw: 10, bl: 2500 }
+        : { ceil: 2000, vis: 8000, wind: 20, gust: 25, xw: 12 };
+
+      let status = "GO";
+      const flags = [];
+      const notes = [];
+
+      if (cloudBase < mins.ceil) { status = "NO-GO"; flags.push(`Cloud base ~${cloudBase} ft < ${mins.ceil} ft`); }
+      if (vis < mins.vis) { status = "NO-GO"; flags.push(`Visibility ${vis} m < ${mins.vis} m`); }
+      if (wSpd > mins.wind || wGst > mins.gust) { status = "NO-GO"; flags.push(`Wind ${Math.round(wSpd)}G${Math.round(wGst)} kt exceeds limit`); }
+      if (rwy.crosswind_kt > mins.xw) { status = "NO-GO"; flags.push(`Crosswind ${rwy.crosswind_kt} kt on Rwy ${rwy.runway} > ${mins.xw} kt`); }
+
+      if (isGliding) {
+        const ridge = (wDir >= 180 && wDir <= 230 && wSpd >= 12 && wSpd <= 22);
+        if (blFt < mins.bl && !ridge) {
+          if (status === "GO") status = "MARGINAL";
+          flags.push(`Low thermal top ~${blFt} ft (min ${mins.bl} ft)`);
+        } else {
+          notes.push(`Thermal depth ~${blFt} ft (CAPE ${Math.round(h.cape[idx] || 0)} J/kg)`);
+        }
+        if (ridge) notes.push("Southerly flow favors ridge lift");
+      } else {
+        if (rain24 > 5.0) {
+          if (status === "GO") status = "MARGINAL";
+          flags.push(`${rain24.toFixed(1)} mm rain in past 24h — check grass`);
+        }
+        if (spread <= 2.5) {
+          if (status === "GO") status = "MARGINAL";
+          flags.push(`Tight T/Td spread (${spread}°C) — fog/carb-ice risk`);
+        }
+      }
+
+      return {
+        name: airfield.name,
+        code: airfield.code,
+        mode: isGliding ? "GLIDING" : "POWERED VFR",
+        rawMode: airfield.mode,
+        status,
+        best_runway: rwy.runway,
+        headwind_kt: rwy.headwind_kt,
+        crosswind_kt: rwy.crosswind_kt,
+        wind: `${String(Math.round(wDir)).padStart(3, "0")}° @ ${Math.round(wSpd)}G${Math.round(wGst)} kt`,
+        est_cloud_base_ft: cloudBase,
+        visibility_m: Math.round(vis),
+        flags,
+        notes
+      };
+    }
+
+    async function lookupOurAirports(icao) {
+      if (!cachedAirportsCsv) {
+        const [aRes, rRes] = await Promise.all([
+          fetch("https://davidmegginson.github.io/ourairports-data/airports.csv"),
+          fetch("https://davidmegginson.github.io/ourairports-data/runways.csv")
+        ]);
+        cachedAirportsCsv = await aRes.text();
+        cachedRunwaysCsv = await rRes.text();
+      }
+      const parseLine = line => line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(s => s.replace(/^"|"$/g, ""));
+      const aLines = cachedAirportsCsv.split("\n");
+      const aHeaders = parseLine(aLines[0]);
+      const idIdx = aHeaders.indexOf("ident");
+      const nameIdx = aHeaders.indexOf("name");
+      const latIdx = aHeaders.indexOf("latitude_deg");
+      const lonIdx = aHeaders.indexOf("longitude_deg");
+
+      let found = null;
+      for (let i = 1; i < aLines.length; i++) {
+        const cols = parseLine(aLines[i]);
+        if (cols[idIdx] && cols[idIdx].toUpperCase() === icao) {
+          found = { code: icao, name: cols[nameIdx], lat: parseFloat(cols[latIdx]), lon: parseFloat(cols[lonIdx]) };
+          break;
+        }
+      }
+      if (!found) throw new Error(`Airfield ${icao} not found in OurAirports.`);
+
+      const rLines = cachedRunwaysCsv.split("\n");
+      const rHeaders = parseLine(rLines[0]);
+      const rAptIdx = rHeaders.indexOf("airport_ident");
+      const rClosedIdx = rHeaders.indexOf("closed");
+      const leHdgIdx = rHeaders.indexOf("le_heading_degT");
+      const heHdgIdx = rHeaders.indexOf("he_heading_degT");
+      const leIdIdx = rHeaders.indexOf("le_ident");
+      const heIdIdx = rHeaders.indexOf("he_ident");
+
+      const runways = [];
+      for (let i = 1; i < rLines.length; i++) {
+        const cols = parseLine(rLines[i]);
+        if (cols[rAptIdx] === icao && cols[rClosedIdx] === "0") {
+          for (const [hIdx, idI] of [[leHdgIdx, leIdIdx], [heHdgIdx, heIdIdx]]) {
+            const hVal = parseFloat(cols[hIdx]);
+            if (!isNaN(hVal)) runways.push(Math.round(hVal));
+            else if (cols[idI]) {
+              const num = parseInt(cols[idI].replace(/\D/g, ""), 10);
+              if (!isNaN(num)) runways.push(num * 10);
+            }
+          }
+        }
+      }
+      found.runways = runways.length ? [...new Set(runways)] : [0, 90];
+      return found;
+    }
+
+    async function addAirfield() {
+      const input = document.getElementById("icao-input");
+      const mode = document.getElementById("mode-select").value;
+      const statusEl = document.getElementById("status-msg");
+      const icao = input.value.trim().toUpperCase();
+      if (!icao) return;
+
+      if (savedList.some(a => a.code === icao && a.mode === mode)) {
+        statusEl.textContent = `${icao} (${mode}) is already in your list.`;
+        return;
+      }
+
+      try {
+        statusEl.textContent = `Looking up ${icao} in OurAirports...`;
+        const info = await lookupOurAirports(icao);
+        savedList.push({ ...info, mode });
+        saveList();
+        input.value = "";
+        statusEl.textContent = "";
+        await refreshAll();
+      } catch (err) {
+        statusEl.textContent = err.message;
+      }
+    }
+
+    function renderCard(item) {
+      const flagsHtml = item.flags?.length ? `<ul class="flags">${item.flags.map(f => `<li>${f}</li>`).join("")}</ul>` : "";
+      const notesHtml = item.notes?.length ? `<ul class="notes">${item.notes.map(n => `<li>${n}</li>`).join("")}</ul>` : "";
+      return `
+        <div class="card">
+          <div>
+            <div class="card-top">
+              <div>
+                <div class="code">${item.code}</div>
+                <div class="name">${item.name}</div>
+              </div>
+              <span class="badge ${item.status}">${item.status}</span>
+            </div>
+            <div class="metrics">
+              <div class="metric"><span>Best Runway</span><strong>Rwy ${item.best_runway}</strong></div>
+              <div class="metric"><span>Surface Wind</span><strong>${item.wind}</strong></div>
+              <div class="metric"><span>Crosswind / Head</span><strong>${item.crosswind_kt} kt / ${item.headwind_kt} kt</strong></div>
+              <div class="metric"><span>Est. Base / Vis</span><strong>~${item.est_cloud_base_ft} ft / ${(item.visibility_m/1000).toFixed(1)} km</strong></div>
+            </div>
+            ${flagsHtml}
+            ${notesHtml}
+          </div>
+          <div class="card-footer">
+            <span>${item.mode}</span>
+            <button class="remove-btn" onclick="removeAirfield('${item.code}', '${item.rawMode}')">Remove</button>
+          </div>
+        </div>
+      `;
+    }
+
+    async function refreshAll() {
+      const grid = document.getElementById("cards-grid");
+      const hour = document.getElementById("hour-select").value;
+      const updatedEl = document.getElementById("last-updated");
+      grid.innerHTML = "<p style='color:#94a3b8'>Fetching live forecasts...</p>";
+
+      const results = await Promise.all(
+        savedList.map(a => evaluateLive(a, hour).catch(e => ({
+          code: a.code, name: a.name, mode: a.mode.toUpperCase(), rawMode: a.mode,
+          status: "NO-GO", best_runway: "-", wind: "-", crosswind_kt: 0, headwind_kt: 0,
+          est_cloud_base_ft: 0, visibility_m: 0, flags: [e.message], notes: []
+        })))
+      );
+
+      grid.innerHTML = results.map(renderCard).join("");
+      updatedEl.textContent = `Evaluated for ${String(hour).padStart(2, "0")}:00 local • Updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    }
+
+    document.getElementById("hour-select").addEventListener("change", refreshAll);
+    refreshAll();
+  </script>
+</body>
+</html>
