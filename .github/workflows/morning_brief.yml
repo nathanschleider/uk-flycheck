@@ -2,8 +2,10 @@ name: Daily UK Flying Weather Briefing
 
 on:
   schedule:
-    # Runs every day at 06:30 UTC
-    - cron: '30 6,11 * * *'
+  # Morning brief (06:30 UTC -> evaluates 11:00 local)
+    - cron: '30 6 * * *'
+    # Midday update (10:15 UTC -> evaluates 14:00 local with fresh METARs/forecast)
+    - cron: '15 10 * * *'
   workflow_dispatch:
     inputs:
       airfield:
