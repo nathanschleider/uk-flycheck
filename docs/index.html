@@ -34,7 +34,7 @@
     button { background: var(--accent); color: #0f172a; font-weight: 600; border: none; cursor: pointer; }
     button:hover { opacity: 0.9; }
     button.secondary { background: transparent; color: var(--muted); border: 1px solid var(--border); }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 1rem; }
     .card {
       background: var(--card); border: 1px solid var(--border); border-radius: 0.75rem;
       padding: 1.25rem; display: flex; flex-direction: column; justify-content: space-between;
@@ -42,13 +42,16 @@
     .card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
     .code { font-size: 1.25rem; font-weight: 700; }
     .name { color: var(--muted); font-size: 0.85rem; margin-top: 0.15rem; }
+    .badges { display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; }
     .badge {
-      padding: 0.25rem 0.65rem; border-radius: 999px; font-weight: 700; font-size: 0.8rem;
-      text-transform: uppercase; letter-spacing: 0.04em;
+      padding: 0.22rem 0.65rem; border-radius: 999px; font-weight: 700; font-size: 0.78rem;
+      text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap;
     }
     .GO { background: rgba(16, 185, 129, 0.18); color: var(--go); border: 1px solid var(--go); }
     .MARGINAL { background: rgba(245, 158, 11, 0.18); color: var(--marginal); border: 1px solid var(--marginal); }
     .NO-GO { background: rgba(239, 68, 68, 0.18); color: var(--nogo); border: 1px solid var(--nogo); }
+    .SOAR-GOOD { background: rgba(56, 189, 248, 0.16); color: var(--accent); border: 1px solid var(--accent); }
+    .SOAR-WEAK { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid var(--border); }
     .metrics { margin: 1rem 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; font-size: 0.875rem; }
     .metric span { display: block; color: var(--muted); font-size: 0.75rem; }
     ul.flags { margin: 0.5rem 0 0; padding-left: 1.1rem; font-size: 0.82rem; color: #fca5a5; }
@@ -84,7 +87,10 @@
         <h1>UK Flycheck</h1>
         <div class="sub" id="last-updated">Loading latest weather brief...</div>
       </div>
-      <button class="secondary" onclick="refreshAll()">Refresh All</button>
+      <div style="display: flex; gap: 0.5rem; align-items: center;">
+        <a href="methodology.html" style="color: var(--accent); text-decoration: none; font-size: 0.875rem; padding: 0.5rem 0.8rem; border: 1px solid var(--border); border-radius: 0.5rem;">How is this data calculated?</a>
+        <button class="secondary" onclick="refreshAll()">Refresh All</button>
+      </div>
     </header>
 
     <div class="controls">
@@ -114,7 +120,8 @@
         <a href="https://ourairports.com/" target="_blank" rel="noopener">OurAirports</a>
       </div>
       <div>
-        <a href="status.json" target="_blank" rel="noopener">Raw status.json (Home Assistant Feed)</a>
+        <a href="methodology.html">How is this data calculated?</a> •
+        <a href="status.json" target="_blank" rel="noopener">Raw status.json</a>
       </div>
     </footer>
   </div>
@@ -145,12 +152,12 @@
       refreshAll();
     }
 
-    function bestRunway(windDir, windGust, runways) {
+    function bestRunway(windDir, windSpeed, runways) {
       let best = null;
       for (const rwy of runways) {
         const rad = (windDir - rwy) * Math.PI / 180;
-        const hw = windGust * Math.cos(rad);
-        const xw = Math.abs(windGust * Math.sin(rad));
+        const hw = windSpeed * Math.cos(rad);
+        const xw = Math.abs(windSpeed * Math.sin(rad));
         const score = xw - hw * 0.25;
         if (!best || score < best.score) {
           const num = Math.round(rwy / 10) % 36;
@@ -183,33 +190,50 @@
       const wDir = h.wind_direction_10m[idx];
       const wSpd = h.wind_speed_10m[idx];
       const wGst = h.wind_gusts_10m[idx];
+      const w925 = h.wind_speed_925hPa[idx] || 0;
       const blFt = Math.round((h.boundary_layer_height[idx] || 0) * 3.28084);
+      const cape = Math.round(h.cape[idx] || 0);
       const rain24 = h.precipitation.slice(Math.max(0, idx - 24), idx).reduce((a, b) => a + (b || 0), 0);
 
-      const rwy = bestRunway(wDir, wGst, airfield.runways);
+      // Calculate runway and wind components using steady wind speed (wSpd)
+      const rwy = bestRunway(wDir, wSpd, airfield.runways);
       const isGliding = airfield.mode === "gliding";
       const mins = isGliding
         ? { ceil: 1800, vis: 8000, wind: 18, gust: 24, xw: 10, bl: 2500 }
         : { ceil: 2000, vis: 8000, wind: 20, gust: 25, xw: 12 };
 
       let status = "GO";
+      let soaringStatus = null;
       const flags = [];
       const notes = [];
 
       if (cloudBase < mins.ceil) { status = "NO-GO"; flags.push(`Cloud base ~${cloudBase} ft < ${mins.ceil} ft`); }
       if (vis < mins.vis) { status = "NO-GO"; flags.push(`Visibility ${vis} m < ${mins.vis} m`); }
-      if (wSpd > mins.wind || wGst > mins.gust) { status = "NO-GO"; flags.push(`Wind ${Math.round(wSpd)}G${Math.round(wGst)} kt exceeds limit`); }
+      if (wSpd > mins.wind || wGst > mins.gust) { status = "NO-GO"; flags.push(`Wind ${Math.round(wSpd)} kt (G${Math.round(wGst)} kt) exceeds limit`); }
       if (rwy.crosswind_kt > mins.xw) { status = "NO-GO"; flags.push(`Crosswind ${rwy.crosswind_kt} kt on Rwy ${rwy.runway} > ${mins.xw} kt`); }
 
       if (isGliding) {
+        const shear = Math.abs(w925 - wSpd);
         const ridge = (wDir >= 180 && wDir <= 230 && wSpd >= 12 && wSpd <= 22);
-        if (blFt < mins.bl && !ridge) {
-          if (status === "GO") status = "MARGINAL";
-          flags.push(`Low thermal top ~${blFt} ft (min ${mins.bl} ft)`);
+
+        if (blFt >= 4000 && cape >= 150 && shear <= 15) {
+          soaringStatus = "GREAT";
+          notes.push(`Strong thermal depth ~${blFt} ft (CAPE ${cape} J/kg)`);
+        } else if (blFt >= mins.bl && shear <= 15) {
+          soaringStatus = "GOOD";
+          notes.push(`Workable thermal depth ~${blFt} ft (CAPE ${cape} J/kg)`);
+        } else if (ridge) {
+          soaringStatus = "GOOD (RIDGE)";
+          notes.push("Southerly flow favors South Downs ridge lift");
+        } else if (blFt >= 1800) {
+          soaringStatus = "MARGINAL";
+          notes.push(`Modest thermal top ~${blFt} ft — local soaring possible`);
         } else {
-          notes.push(`Thermal depth ~${blFt} ft (CAPE ${Math.round(h.cape[idx] || 0)} J/kg)`);
+          soaringStatus = "SLEDS ONLY";
+          notes.push(`Low thermal top ~${blFt} ft (min ${mins.bl} ft) — circuits/sled rides likely`);
         }
-        if (ridge) notes.push("Southerly flow favors ridge lift");
+
+        if (shear > 15) notes.push(`Wind shear aloft (${Math.round(shear)} kt diff at 925 hPa)`);
       } else {
         if (rain24 > 5.0) {
           if (status === "GO") status = "MARGINAL";
@@ -230,10 +254,11 @@
         mode: isGliding ? "GLIDING" : "POWERED VFR",
         rawMode: airfield.mode,
         status,
+        soaringStatus,
         best_runway: rwy.runway,
         headwind_kt: rwy.headwind_kt,
         crosswind_kt: rwy.crosswind_kt,
-        wind: `${String(Math.round(wDir)).padStart(3, "0")}° @ ${Math.round(wSpd)}G${Math.round(wGst)} kt`,
+        wind: `${String(Math.round(wDir)).padStart(3, "0")}° @ ${Math.round(wSpd)} kt (G${Math.round(wGst)} kt)`,
         est_cloud_base_ft: cloudBase,
         visibility_m: Math.round(vis),
         flags,
@@ -324,6 +349,13 @@
       const flagsHtml = item.flags?.length ? `<ul class="flags">${item.flags.map(f => `<li>${f}</li>`).join("")}</ul>` : "";
       const notesHtml = item.notes?.length ? `<ul class="notes">${item.notes.map(n => `<li>${n}</li>`).join("")}</ul>` : "";
 
+      const soarBadgeClass = (item.soaringStatus && (item.soaringStatus.startsWith("GREAT") || item.soaringStatus.startsWith("GOOD")))
+        ? "SOAR-GOOD"
+        : "SOAR-WEAK";
+      const soarBadgeHtml = item.soaringStatus
+        ? `<span class="badge ${soarBadgeClass}">SOAR: ${item.soaringStatus}</span>`
+        : "";
+
       const openMeteoUrl = `https://open-meteo.com/en/docs#latitude=${item.lat}&longitude=${item.lon}&hourly=temperature_2m,dew_point_2m,precipitation,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,boundary_layer_height&wind_speed_unit=kn&timezone=Europe%2FLondon`;
       const metarUrl = `https://aviationweather.gov/data/metar/?id=${encodeURIComponent(item.metarStation)}&hours=3&taf=true`;
       const ourAirportsUrl = `https://ourairports.com/airports/${encodeURIComponent(item.code)}/`;
@@ -336,7 +368,10 @@
                 <div class="code">${item.code}</div>
                 <div class="name">${item.name}</div>
               </div>
-              <span class="badge ${item.status}">${item.status}</span>
+              <div class="badges">
+                <span class="badge ${item.status}">${item.status}</span>
+                ${soarBadgeHtml}
+              </div>
             </div>
             <div class="metrics">
               <div class="metric"><span>Best Runway</span><strong>Rwy ${item.best_runway}</strong></div>
@@ -374,7 +409,7 @@
           code: a.code, metarStation: a.metarStation || a.code, name: a.name,
           lat: a.lat || 0, lon: a.lon || 0,
           mode: a.mode.toUpperCase(), rawMode: a.mode,
-          status: "NO-GO", best_runway: "-", wind: "-", crosswind_kt: 0, headwind_kt: 0,
+          status: "NO-GO", soaringStatus: null, best_runway: "-", wind: "-", crosswind_kt: 0, headwind_kt: 0,
           est_cloud_base_ft: 0, visibility_m: 0, flags: [e.message], notes: []
         })))
       );
