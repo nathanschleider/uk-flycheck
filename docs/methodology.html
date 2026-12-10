@@ -1,0 +1,13 @@
+<div class="card">
+      <h2>2. Runway Selection &amp; Wind Components</h2>
+      <p>Runway selection and wind components are calculated using the steady <strong>mean surface wind speed</strong> (<code>V_wind</code>) against every active runway heading (<code>&theta;_rwy</code>), while peak gusts are displayed separately and checked against your maximum gust limit:</p>
+      <div class="formula">
+        &Delta;&theta; = &theta;_wind &minus; &theta;_rwy<br/>
+        Headwind (kt)  = V_wind &times; cos(&Delta;&theta;)<br/>
+        Crosswind (kt) = |V_wind &times; sin(&Delta;&theta;)|
+      </div>
+      <p><strong>Best Runway Selection:</strong> Every runway end is scored using the formula below, and the runway with the <strong>lowest score</strong> (minimum crosswind, maximum headwind) is chosen:</p>
+      <div class="formula">
+        Runway Score = Crosswind &minus; (0.25 &times; Headwind)
+      </div>
+    </div>
