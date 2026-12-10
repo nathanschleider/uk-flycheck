@@ -1,4 +1,78 @@
-<div class="card">
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How Data Is Calculated — UK Flycheck</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --go: #10b981;
+      --marginal: #f59e0b;
+      --nogo: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 1.5rem; line-height: 1.6; }
+    .container { max-width: 860px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.75rem; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+    h1 { margin: 0; font-size: 1.5rem; }
+    h2 { margin: 0 0 0.75rem; font-size: 1.15rem; color: var(--accent); }
+    .back-link {
+      color: var(--accent); text-decoration: none; font-size: 0.9rem; font-weight: 600;
+      border: 1px solid var(--border); padding: 0.45rem 0.85rem; border-radius: 0.5rem; background: var(--card);
+    }
+    .back-link:hover { border-color: var(--accent); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 0.75rem;
+      padding: 1.35rem; margin-bottom: 1.25rem;
+    }
+    .formula {
+      background: var(--bg); border: 1px solid var(--border); border-radius: 0.5rem;
+      padding: 0.75rem 1rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88rem; color: #e2e8f0; margin: 0.65rem 0; overflow-x: auto;
+    }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.75rem; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .badge { padding: 0.15rem 0.55rem; border-radius: 999px; font-weight: 700; font-size: 0.75rem; }
+    .GO { background: rgba(16, 185, 129, 0.18); color: var(--go); border: 1px solid var(--go); }
+    .MARGINAL { background: rgba(245, 158, 11, 0.18); color: var(--marginal); border: 1px solid var(--marginal); }
+    .NO-GO { background: rgba(239, 68, 68, 0.18); color: var(--nogo); border: 1px solid var(--nogo); }
+    p { margin: 0.5rem 0; color: #cbd5e1; font-size: 0.93rem; }
+    ul { margin: 0.5rem 0; padding-left: 1.25rem; color: #cbd5e1; font-size: 0.93rem; }
+    li { margin-bottom: 0.35rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .disclaimer { font-size: 0.82rem; color: var(--muted); margin-top: 1.5rem; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>How Data Is Calculated</h1>
+        <div style="color: var(--muted); font-size: 0.875rem; margin-top: 0.2rem;">
+          Formulas, thresholds, and weather data sources behind UK Flycheck
+        </div>
+      </div>
+      <a class="back-link" href="index.html">&larr; Back to Dashboard</a>
+    </header>
+
+    <div class="card">
+      <h2>1. Upstream Data Sources</h2>
+      <ul>
+        <li><strong>Hourly Weather &amp; Upper Air (<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>):</strong> Supplies hourly 2m temperature, 2m dewpoint, surface visibility, 10m wind direction/speed/gusts, 925 hPa upper winds, CAPE, convective boundary-layer height, and trailing 24-hour precipitation in <code>Europe/London</code> local time.</li>
+        <li><strong>Runway Geometry (<a href="https://ourairports.com/" target="_blank" rel="noopener">OurAirports</a>):</strong> Supplies airfield coordinates and active (non-closed) true runway headings for any ICAO identifier.</li>
+        <li><strong>Live Observations (<a href="https://aviationweather.gov/data/metar/" target="_blank" rel="noopener">Aviation Weather Center</a>):</strong> Provides nearby METAR/TAF station feeds (e.g., <code>EGMC</code> Southend for Rochester, <code>EGKA</code> Shoreham for Ringmer) for cross-checking current conditions.</li>
+      </ul>
+    </div>
+
+    <div class="card">
       <h2>2. Runway Selection &amp; Wind Components</h2>
       <p>Runway selection and wind components are calculated using the steady <strong>mean surface wind speed</strong> (<code>V_wind</code>) against every active runway heading (<code>&theta;_rwy</code>), while peak gusts are displayed separately and checked against your maximum gust limit:</p>
       <div class="formula">
@@ -11,3 +85,18 @@
         Runway Score = Crosswind &minus; (0.25 &times; Headwind)
       </div>
     </div>
+
+    <div class="card">
+      <h2>3. Estimated Cloud Base &amp; Atmospheric Heuristics</h2>
+      <ul>
+        <li><strong>Estimated Cloud Base (AGL):</strong> Calculated using the standard convective dewpoint-spread approximation (~400 ft per 1&deg;C of spread between 2m temperature and 2m dewpoint), floored at 300 ft:
+          <div class="formula">Est. Cloud Base (ft) = max(300, (Temp_2m &minus; Dewpoint_2m) &times; 400)</div>
+        </li>
+        <li><strong>Past 24h Rainfall (Powered Grass Strips):</strong> Sums hourly precipitation over the 24 hours immediately preceding the selected flight hour to flag soft or waterlogged grass runways.</li>
+        <li><strong>Thermal Depth &amp; Ridge Lift (Gliding):</strong> Converts Open-Meteo's convective boundary-layer height from meters to feet (<code>m &times; 3.28084</code>) to estimate usable thermal tops, and checks for South Downs ridge-soaring alignment (wind direction <code>180&deg;&ndash;230&deg;</code> at <code>12&ndash;22 kt</code>).</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>4. Go / No-Go &amp; Gliding Soaring Rules</h2>
+      <p><strong>Launch Legality &amp; Safety (<span
